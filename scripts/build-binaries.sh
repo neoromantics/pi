@@ -151,6 +151,10 @@ for platform in "${PLATFORMS[@]}"; do
     mkdir -p "$OUTPUT_DIR/$platform/assets"
     cp dist/modes/interactive/assets/* "$OUTPUT_DIR/$platform/assets/"
     cp -r dist/core/export-html "$OUTPUT_DIR/$platform/"
+    for extension in cua-driver meta-ads; do
+        mkdir -p "$OUTPUT_DIR/$platform/extensions/$extension"
+        cp -r "dist/extensions/$extension/skills" "$OUTPUT_DIR/$platform/extensions/$extension/"
+    done
     cp -r docs "$OUTPUT_DIR/$platform/"
     cp -r examples "$OUTPUT_DIR/$platform/"
 

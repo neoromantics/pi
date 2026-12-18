@@ -46,6 +46,7 @@ import {
 } from "./core/agent-session-services.ts";
 import { formatNoModelsAvailableMessage } from "./core/auth-guidance.ts";
 import { AuthStorage, ReadOnlyAuthStorage } from "./core/auth-storage.ts";
+import { createEventBus } from "./core/event-bus.ts";
 import { exportFromFile } from "./core/export-html/index.ts";
 import type { InlineExtension } from "./core/extensions/types.ts";
 import { applyHttpProxySettings, configureHttpDispatcher } from "./core/http-dispatcher.ts";
@@ -792,11 +793,16 @@ export async function main(cliArgs: string[], options?: MainOptions) {
 			: undefined;
 	const trustPromptMode: AppMode = parsed.help || parsed.listModels !== undefined ? "print" : appMode;
 	const projectTrustByCwd = new Map<string, boolean>();
+	const startupEvents = createEventBus();
 
 	const resolvedExtensionPaths = resolveCliPaths(cwd, parsed.extensions);
 	const resolvedSkillPaths = resolveCliPaths(cwd, parsed.skills);
 	const resolvedPromptTemplatePaths = resolveCliPaths(cwd, parsed.promptTemplates);
 	const resolvedThemePaths = resolveCliPaths(cwd, parsed.themes);
+	const disabledBuiltinExtensions: string[] = [];
+	if (parsed.noMcp) disabledBuiltinExtensions.push("mcp");
+	// These extensions contribute skills after normal skill discovery. Disable their helpers too.
+	if (parsed.noSkills) disabledBuiltinExtensions.push("cua-driver", "meta-ads");
 	// Interactive mode installs and refreshes packages again on /reload, /new, /resume and /fork while the TUI
 	// draws on the terminal, where git and npm output would corrupt its screen (#11264). Their output is
 	// captured, and until the TUI starts each install is announced on stderr instead.
@@ -855,6 +861,7 @@ export async function main(cliArgs: string[], options?: MainOptions) {
 					}
 				: undefined,
 			resourceLoaderOptions: {
+				eventBus: isInitialRuntime ? startupEvents : undefined,
 				packageCommandOutput,
 				onPackageProgress,
 				additionalExtensionPaths: resolvedExtensionPaths,
@@ -862,7 +869,7 @@ export async function main(cliArgs: string[], options?: MainOptions) {
 				additionalPromptTemplatePaths: resolvedPromptTemplatePaths,
 				additionalThemePaths: resolvedThemePaths,
 				noExtensions: parsed.noExtensions,
-				disabledBuiltinExtensions: parsed.noMcp ? ["mcp"] : undefined,
+				disabledBuiltinExtensions,
 				noSkills: parsed.noSkills,
 				noPromptTemplates: parsed.noPromptTemplates,
 				noThemes: parsed.noThemes,
@@ -1061,8 +1068,8 @@ export async function main(cliArgs: string[], options?: MainOptions) {
 			programResumeToken,
 			programResumeFlags: parsed.resumeFlags,
 		});
+		await interactiveMode.init();
 		if (startupBenchmark) {
-			await interactiveMode.init();
 			time("interactiveMode.init");
 			// Give the TUI's stdin handler a brief chance to consume terminal query replies
 			// (Kitty keyboard protocol, device attributes, cell size) before restoring the terminal.
@@ -1080,6 +1087,10 @@ export async function main(cliArgs: string[], options?: MainOptions) {
 			return;
 		}
 
+		// session_start precedes skill discovery and the TUI's subscription to agent events.
+		// Only now can an extension safely start a visible turn without racing a CLI prompt.
+		startupEvents.emit("pi:interactive-ready", initialMessage || parsed.messages.length ? "prompt" : "idle");
+		await session.waitForIdle();
 		printTimings();
 		await interactiveMode.run();
 	} else {
