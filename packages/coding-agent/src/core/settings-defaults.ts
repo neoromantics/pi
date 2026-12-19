@@ -63,6 +63,12 @@ export const SETTINGS_DEFAULTS = {
 		mode: "on",
 		inlineBudget: 0,
 	},
+	loopGuard: {
+		enabled: true,
+		repeatLimit: 3,
+		callsPerPrompt: 30,
+		callsPerScript: 20,
+	},
 	cacheWarming: "idle",
 	tuiMode: "fullscreen",
 	fullscreenExitOutput: "transcript",

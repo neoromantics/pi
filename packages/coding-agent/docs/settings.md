@@ -45,6 +45,10 @@ See [Choose a Model](models.md) for model selection and thinking controls.
 | `defaultTools` | `string[]` | `read`, `bash`, `edit`, `write` | Tools enabled at startup. Plain names replace the defaults; `+name` adds a tool and `-name` removes one. An empty array disables all built-in tools but not extension or SDK tools. |
 | `codemode.mode` | `"on"` \| `"only"` | `"on"` | How the `codemode` tool presents tools while it is active. `on`: declared tools get a note on calling them from scripts appended to their description, and the `codemode` prompt section lists only tools that are not declared. `only`: the section also lists the active built-in and extension tools with their declarations, and they are hidden from the model, so it reaches them through `codemode`. |
 | `codemode.inlineBudget` | number | `0` | Estimated tokens (characters / 4) the `codemode` prompt section may spend on tool declarations. Tools that do not fit are named, or only their namespace is listed, and scripts look up their APIs with `api()`. |
+| `loopGuard.enabled` | boolean | `true` | Stops an agent that repeats a tool call without progress or runs past the call budgets below. A repeated call whose result also repeats is blocked with advice; if the agent ignores that, Pi asks you to give guidance, let it continue or stop it. |
+| `loopGuard.repeatLimit` | integer | `3` | The Nth identical call with an identical result is blocked with advice. Pi asks you at `repeatLimit + 2`. A call whose result changed is progress and resets the count. |
+| `loopGuard.callsPerPrompt` | integer | `30` | Tool calls the model may make for one prompt before Pi asks you whether to continue. Calls made inside codemode scripts do not count here. |
+| `loopGuard.callsPerScript` | integer | `20` | Tool calls one codemode script may make before Pi asks you whether to continue. |
 
 Available built-in tools are `read`, `bash`, `powershell`, `edit`, `write`, `grep`, `find`, and `ls`. `defaultTools` can also name `codemode` and `tool_search`, which built-in extensions register inactive, and other extension tools registered inactive.
 

@@ -196,6 +196,37 @@ const CodemodeSettingsSchema = Type.Object({
 	),
 });
 
+const LoopGuardSettingsSchema = Type.Object({
+	enabled: Type.Optional(
+		Type.Boolean({
+			description: "Stop agents that repeat a tool call without progress or run past the tool call budgets.",
+			default: SETTINGS_DEFAULTS.loopGuard.enabled,
+		}),
+	),
+	repeatLimit: Type.Optional(
+		Type.Integer({
+			minimum: 2,
+			description:
+				"The Nth identical tool call with an identical result is blocked with advice. The user is asked at repeatLimit + 2.",
+			default: SETTINGS_DEFAULTS.loopGuard.repeatLimit,
+		}),
+	),
+	callsPerPrompt: Type.Optional(
+		Type.Integer({
+			minimum: 1,
+			description: "Tool calls the model may make for one prompt before the user is asked whether to continue.",
+			default: SETTINGS_DEFAULTS.loopGuard.callsPerPrompt,
+		}),
+	),
+	callsPerScript: Type.Optional(
+		Type.Integer({
+			minimum: 1,
+			description: "Tool calls one codemode script may make before the user is asked whether to continue.",
+			default: SETTINGS_DEFAULTS.loopGuard.callsPerScript,
+		}),
+	),
+});
+
 const PackageSourceSchema = Type.Union(
 	[
 		Type.String({ description: "Load all resources from the package." }),
@@ -418,6 +449,7 @@ export const SettingsSchema = Type.Object(
 		warnings: Type.Optional(WarningSettingsSchema),
 		notices: Type.Optional(NoticeSettingsSchema),
 		codemode: Type.Optional(CodemodeSettingsSchema),
+		loopGuard: Type.Optional(LoopGuardSettingsSchema),
 		sessionDir: Type.Optional(
 			Type.String({
 				description: "Custom session storage directory, in the same format as the --session-dir CLI flag.",

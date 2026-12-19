@@ -671,6 +671,34 @@
         }
       }
     },
+    "loopGuard": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Stop agents that repeat a tool call without progress or run past the tool call budgets.",
+          "default": true
+        },
+        "repeatLimit": {
+          "type": "integer",
+          "minimum": 2,
+          "description": "The Nth identical tool call with an identical result is blocked with advice. The user is asked at repeatLimit + 2.",
+          "default": 3
+        },
+        "callsPerPrompt": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Tool calls the model may make for one prompt before the user is asked whether to continue.",
+          "default": 30
+        },
+        "callsPerScript": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Tool calls one codemode script may make before the user is asked whether to continue.",
+          "default": 20
+        }
+      }
+    },
     "sessionDir": {
       "type": "string",
       "description": "Custom session storage directory, in the same format as the --session-dir CLI flag."
