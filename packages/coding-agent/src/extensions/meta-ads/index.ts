@@ -150,6 +150,7 @@ export default function metaAdsExtension(pi: ExtensionAPI) {
 		const toolInfo = pi.getAllTools().find((tool) => tool.name === event.toolName);
 		const decision = guard.evaluateToolCall(event, toolInfo);
 		if (decision.kind === "allow") return undefined;
+		if (decision.kind === "block") return { block: true, reason: decision.reason };
 
 		if (!ctx.hasUI) {
 			return {
@@ -167,10 +168,10 @@ export default function metaAdsExtension(pi: ExtensionAPI) {
 			return ctx.ui.confirm(decision.title, decision.message, ctx.signal ? { signal: ctx.signal } : undefined);
 		});
 
-		if (!approved) {
+		if (!approved || ctx.signal?.aborted) {
 			return {
 				block: true,
-				reason: `${decision.title} was declined by the user.`,
+				reason: `${decision.title} was not approved. Stop this change. Do not retry through another tool.`,
 			};
 		}
 

@@ -5,6 +5,7 @@ export type ApprovalCategory = "publish" | "budget" | "live_edit" | "event" | "e
 
 export type ApprovalDecision =
 	| { kind: "allow" }
+	| { kind: "block"; reason: string }
 	| {
 			kind: "confirm";
 			category: ApprovalCategory;
@@ -187,11 +188,7 @@ const CUA_LIVE_EDIT_RE =
 
 const CUA_ACTIVE_ROW_RE = /\b(Active|Delivering|In\s+learning)\b/i;
 const CUA_ACTIVE_EDIT_ACTION_RE = /\b(edit|save|confirm|update|toggle|switch|checkbox)\b/i;
-
-const RUN_SCRIPT_ACTION_RE = /\b(click|doubleClick|rightClick|setValue|typeText|pressKey|hotkey|drag|cua\.call)\b/;
-const RUN_SCRIPT_CONSEQUENTIAL_RE =
-	/\b(publish|launch|activate|turn\s+on|turn\s+off|pause|delete|archive|budget|bid|spend|billing|payment|event|confirm)\b/i;
-const RUN_SCRIPT_COORDINATE_RE = /\b(?:click|doubleClick|rightClick|drag)\s*\(\s*\[/;
+const CUA_ACTION_KEY_RE = /^(enter|return|space|spacebar|delete|backspace| )$/i;
 
 const GRAPH_API_HOST_RE = /\b(graph\.facebook\.com|graph\.instagram\.com|ads\.facebook\.com)\b/i;
 const BASH_MUTATING_HTTP_RE =
@@ -372,14 +369,27 @@ export class MetaAdsGuard {
 			const steps = Array.isArray(input.steps) ? input.steps : [];
 			for (let i = 0; i < steps.length; i++) {
 				const rawStep = steps[i];
-				if (!isRecord(rawStep)) continue;
-				const extracted = extractRunStep(rawStep, input);
-				if (!extracted) continue;
+				if (isObservationStep(rawStep)) continue;
+				const extracted = isRecord(rawStep) ? extractRunStep(rawStep, input) : undefined;
+				if (!extracted) {
+					if (this.isInAdsManagerContext(input)) {
+						return { kind: "block", reason: `Cannot inspect Ads Manager step ${i + 1}. Use a named action.` };
+					}
+					continue;
+				}
 				const decision = this.evaluateSingleCuaStep(extracted.tool, extracted.args);
+				if (decision.kind === "block") return decision;
 				if (decision.kind === "confirm") {
+					// The driver dispatches the entire batch after a single tool_call hook.
+					if (!steps.slice(i + 1).every(isObservationStep)) {
+						return {
+							kind: "block",
+							reason: `Batch not run. Step ${i + 1} needs approval. Send it separately and verify the result before continuing.`,
+						};
+					}
 					return {
 						...decision,
-						message: `Step ${i + 1} (${extracted.tool}): ${decision.message}`,
+						message: `Step ${i + 1} of ${steps.length} (${extracted.tool}): ${decision.message}`,
 					};
 				}
 			}
@@ -388,20 +398,21 @@ export class MetaAdsGuard {
 
 		if (local === "run_script") {
 			const script = typeof input.script === "string" ? input.script : "";
-			const inAdsManager = this.isInAdsManagerContext(input, script);
-			if (!inAdsManager) return { kind: "allow" };
-			if (
-				RUN_SCRIPT_ACTION_RE.test(script) &&
-				(RUN_SCRIPT_CONSEQUENTIAL_RE.test(script) || RUN_SCRIPT_COORDINATE_RE.test(script))
-			) {
+			if (!this.isInAdsManagerContext(input, script)) return { kind: "allow" };
+			// Driver-side scripts do not emit a Pi tool_call for each action they perform.
+			const source = JSON.stringify(script);
+			if (!script.trim() || source.length > MAX_PREVIEW_CHARS) {
 				return {
-					kind: "confirm",
-					category: "live_edit",
-					title: "Confirm Ads Manager desktop script",
-					message: `A CUA script targets Meta Ads Manager with consequential or coordinate actions:\n${previewText(script)}`,
+					kind: "block",
+					reason: "Cannot review the full Ads Manager script. Use individual CUA tools and verify each change.",
 				};
 			}
-			return { kind: "allow" };
+			return {
+				kind: "confirm",
+				category: "live_edit",
+				title: "Confirm entire Ads Manager desktop script",
+				message: `This runs every action in the script without further prompts.\n${source}`,
+			};
 		}
 
 		return this.evaluateSingleCuaStep(local, input);
@@ -417,6 +428,19 @@ export class MetaAdsGuard {
 
 		const inAdsManager = this.isInAdsManagerContext(input, undefined, resolved);
 		if (!inAdsManager) return { kind: "allow" };
+
+		if (
+			localToolName === "hotkey" ||
+			(localToolName === "press_key" && typeof input.key === "string" && CUA_ACTION_KEY_RE.test(input.key)) ||
+			((token || ref) && !resolved)
+		) {
+			return {
+				kind: "confirm",
+				category: "unlabelled_cua",
+				title: "Confirm unverified Ads Manager control",
+				message: `Check the current focus and target before allowing "${localToolName}".\n${previewObject(input)}`,
+			};
+		}
 
 		if (localToolName === "browser_pointer") {
 			const action = typeof input.action === "string" ? input.action.toLowerCase() : "";
@@ -739,6 +763,14 @@ function containsActId(value: unknown, depth = 0): boolean {
 	if (Array.isArray(value)) return value.some((item) => containsActId(item, depth + 1));
 	if (!isRecord(value)) return false;
 	return Object.values(value).some((v) => containsActId(v, depth + 1));
+}
+
+function isObservationStep(step: unknown): boolean {
+	return (
+		isRecord(step) &&
+		(Object.hasOwn(step, "wait_for") || Object.hasOwn(step, "expect")) &&
+		Object.keys(step).every((key) => key === "wait_for" || key === "expect" || key === "timeout_ms")
+	);
 }
 
 function extractRunStep(
