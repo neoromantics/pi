@@ -149,7 +149,10 @@ export class ExperienceLibrary {
 	}
 
 	// Read under the lock so concurrent Pi sessions cannot lose each other's reports.
-	private async update(signal: AbortSignal | undefined, change: (items: Procedure[]) => Procedure): Promise<Procedure> {
+	private async update(
+		signal: AbortSignal | undefined,
+		change: (items: Procedure[]) => Procedure,
+	): Promise<Procedure> {
 		signal?.throwIfAborted();
 		if (!this.file) return change(this.local);
 		const file = this.file;

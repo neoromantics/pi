@@ -2,7 +2,7 @@
 import { type Static, Type } from "typebox";
 import type { ExtensionAPI, ExtensionContext, ToolDefinition } from "../../core/extensions/types.ts";
 import { type ExperienceLibrary, idSchema, type Procedure, procedureSchema } from "./library.ts";
-import { EXPERIENCE_TOOL, NOTE, type Note, noteText, recentRun, START } from "./run.ts";
+import { EXPERIENCE_TOOL, NOTE, type Note, noteText, recentRun, START, savedSegment } from "./run.ts";
 
 const parameters = Type.Object(
 	{
@@ -121,7 +121,8 @@ async function handleExperience(
 		throw new Error("Save the preceding run only once and before starting new work.");
 	}
 	const run = input.previous ? recentRun(branch, library.scope, "previous") : current;
-	if (id && run.opened !== id) throw new Error("Read the method before applying it. Keep other results as checkpoints.");
+	if (id && run.opened !== id)
+		throw new Error("Read the method before applying it. Keep other results as checkpoints.");
 	if (action === "failed") {
 		if (!id || procedure || (!run.failure?.source && !run.tools.length)) {
 			throw new Error("Report a method you actually tried.");
@@ -139,9 +140,7 @@ async function handleExperience(
 
 	if (id && procedure) throw new Error("Provide either a new method or the ID of a method used.");
 	// An explicit retrospective can recover a completed segment before a later interruption. It cannot vote on reuse.
-	const checkpoint = run.checkpoint?.id ? undefined : run.checkpoint;
-	const segment = input.previous && run.tools.length < 2 ? (run.beforeFailure ?? checkpoint) : run;
-	const { tools, sources } = segment ?? run;
+	const { tools, sources } = savedSegment(run, input.previous === true) ?? run;
 	if (tools.length < 2) {
 		throw new Error("No clean sequence of distinct steps to record. Never run extra tools just to create a memory.");
 	}

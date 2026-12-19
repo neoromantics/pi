@@ -1,7 +1,7 @@
 // Carry verified progress across Pi session boundaries and disclose reusable procedures on demand.
 import type { ExtensionAPI, ExtensionContext } from "../../core/extensions/types.ts";
-import { ExperienceLibrary } from "./library.ts";
-import { EXPERIENCE_TOOL, failedTool, latestNote, type Note, recentRun, START } from "./run.ts";
+import { ExperienceLibrary, type Procedure } from "./library.ts";
+import { EXPERIENCE_TOOL, failedTool, latestNote, type Note, recentRun, START, savedSegment } from "./run.ts";
 import { ADVISORY, describe, experienceTool, summary } from "./tool.ts";
 
 export default function experienceExtension(pi: ExtensionAPI) {
@@ -13,7 +13,10 @@ export default function experienceExtension(pi: ExtensionAPI) {
 	let warned = false;
 
 	pi.registerFlag("no-experience", { type: "boolean", description: "Disable experience capture and recall" });
-	pi.registerFlag("experience-scope", { type: "string", description: "Separate procedure library within this workspace" });
+	pi.registerFlag("experience-scope", {
+		type: "string",
+		description: "Separate procedure library within this workspace",
+	});
 
 	pi.on("session_start", (_event, ctx) => {
 		library = undefined;
@@ -94,7 +97,12 @@ export default function experienceExtension(pi: ExtensionAPI) {
 			restore = false;
 		}
 		const failed = last?.role === "toolResult" && failedTool(last);
-		if (last?.role === "toolResult" && last.toolName !== EXPERIENCE_TOOL && (!reminded || failed) && !ctx.hasPendingMessages()) {
+		if (
+			last?.role === "toolResult" &&
+			last.toolName !== EXPERIENCE_TOOL &&
+			(!reminded || failed) &&
+			!ctx.hasPendingMessages()
+		) {
 			const run = recentRun(ctx.sessionManager.getBranch(), library.scope);
 			const source = run.checkpoint?.sources.at(-1);
 			if (run.checkpoint && source && source !== recovered && failed) {
@@ -102,7 +110,9 @@ export default function experienceExtension(pi: ExtensionAPI) {
 				recovered = source;
 			}
 			if (!reminded && run.opened && (run.failure?.source || run.tools.length >= 2)) {
-				hints.push(`If you tried method ${run.opened}, report its verified result with experience record or failed.`);
+				hints.push(
+					`If you tried method ${run.opened}, report its verified result with experience record or failed.`,
+				);
 				reminded = true;
 			} else if (!reminded && !run.opened && !run.reported && run.tools.length >= 2) {
 				hints.push(
@@ -115,11 +125,14 @@ export default function experienceExtension(pi: ExtensionAPI) {
 	});
 
 	pi.registerCommand("experience", {
-		description: "Inspect the last run and saved methods, show <id>, search <query> or forget <id>",
+		description:
+			"Inspect saved methods, save the last run, load <id or words>, show <id>, search <query> or forget <id>",
 		handler: async (args, ctx) => {
 			if (!library) return ctx.ui.notify("Experience is disabled.", "info");
 			const [command, ...rest] = args.trim().split(/\s+/);
 			const value = rest.join(" ");
+			if (command === "save") return saveLastRun(pi, ctx, library, value);
+			if (command === "load") return loadMethod(pi, ctx, library, value);
 			if (command === "show" || command === "forget") {
 				const item = (await library.list()).find((candidate) => candidate.id === value);
 				if (!item) return ctx.ui.notify("Unknown procedure. Use /experience to list IDs.", "warning");
@@ -137,7 +150,12 @@ export default function experienceExtension(pi: ExtensionAPI) {
 				const matches = await library.search(value, "search");
 				return ctx.ui.notify(matches.map(summary).join("\n") || "No matching methods.", "info");
 			}
-			if (command) return ctx.ui.notify("Use /experience, show <id>, search <query> or forget <id>.", "warning");
+			if (command) {
+				return ctx.ui.notify(
+					"Use /experience, save, load <id or words>, show <id>, search <query> or forget <id>.",
+					"warning",
+				);
+			}
 			const outcome = latestNote(ctx.sessionManager.getBranch(), library.scope, "outcome");
 			const methods = await library.list();
 			const lines = [
@@ -145,11 +163,73 @@ export default function experienceExtension(pi: ExtensionAPI) {
 				outcome && formatNote(outcome),
 				`${methods.length} procedures · ${library.persistent ? "workspace library" : "in memory only"} · ${library.label || "default scope"}`,
 				...methods.slice(0, 8).map(summary),
-				"/experience show <id> · search <query> · forget <id>",
+				"/experience save · load <id or words> · show <id> · search <query> · forget <id>",
 			];
 			ctx.ui.notify(lines.filter(Boolean).join("\n"), "info");
 		},
 	});
+}
+
+// The model writes the procedure and Pi ties it to the run's tool results, so a command asks the model instead of writing.
+function saveLastRun(pi: ExtensionAPI, ctx: ExtensionContext, library: ExperienceLibrary, focus: string) {
+	if (!ctx.isIdle()) return ctx.ui.notify("Wait for the current run to finish, then save it.", "warning");
+	const run = recentRun(ctx.sessionManager.getBranch(), library.scope, "latest");
+	const segment = savedSegment(run, true);
+	if (!segment || segment.tools.length < 2) {
+		return ctx.ui.notify("Nothing to save. The last run has no clean sequence of two distinct steps.", "warning");
+	}
+	pi.sendUserMessage(
+		[
+			"Save the part of the previous run that worked as a reusable experience.",
+			'Call the experience tool alone with action "record", previous true, evidence of the observed result, and a general procedure.',
+			"Describe the method, when it applies, why it works and how to verify it. Leave out identifiers, URLs, paths, coordinates and client details.",
+			"If nothing was verified to work, say so and save nothing. Run no other tools first.",
+			focus && `Focus on: ${focus}`,
+		]
+			.filter(Boolean)
+			.join(" "),
+	);
+}
+
+// Reading goes through the experience tool so the session records which method the model opened.
+async function loadMethod(pi: ExtensionAPI, ctx: ExtensionContext, library: ExperienceLibrary, args: string) {
+	if (!ctx.isIdle()) return ctx.ui.notify("Wait for the current run to finish, then load a method.", "warning");
+	const methods = await library.list();
+	if (!methods.length) return ctx.ui.notify("No saved procedures in this scope.", "info");
+
+	let item: Procedure | undefined;
+	let task = "";
+	const byId = /^([a-f0-9]{12})(?:\s+([\s\S]*))?$/.exec(args);
+	if (byId) {
+		item = methods.find((candidate) => candidate.id === byId[1]);
+		task = byId[2]?.trim() ?? "";
+		if (!item) return ctx.ui.notify("Unknown procedure. Use /experience to list IDs.", "warning");
+	} else {
+		const candidates = args ? await library.search(args, "search") : methods;
+		if (!candidates.length) return ctx.ui.notify("No matching methods.", "info");
+		item = await choose(ctx, candidates);
+		if (!item) return;
+	}
+	pi.sendUserMessage(
+		[
+			`Load saved experience ${item.id} (${item.method.goal}).`,
+			`Call the experience tool alone with action "read" and id "${item.id}".`,
+			task
+				? `Then recheck the current state and apply it to this task: ${task}`
+				: "Then say in one sentence what it does and wait for my task.",
+		].join(" "),
+	);
+}
+
+async function choose(ctx: ExtensionContext, items: Procedure[]): Promise<Procedure | undefined> {
+	if (items.length === 1) return items[0];
+	const labels = items.map(summary);
+	if (!ctx.hasUI) {
+		ctx.ui.notify([...labels, "Use /experience load <id>."].join("\n"), "info");
+		return undefined;
+	}
+	const picked = await ctx.ui.select("Load which procedure?", labels);
+	return picked === undefined ? undefined : items[labels.indexOf(picked)];
 }
 
 function reference(text: string) {

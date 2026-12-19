@@ -46,12 +46,19 @@ interface Segment {
 	sources: string[];
 }
 
-interface Run extends Segment {
+export interface Run extends Segment {
 	checkpoint?: Note;
 	beforeFailure?: Segment;
 	failure?: { name: string; source?: string };
 	opened?: string;
 	reported: boolean;
+}
+
+/** The steps a retrospective save can keep: the run itself, or the clean part before an interruption or a checkpoint. */
+export function savedSegment(run: Run, previous: boolean): Segment | undefined {
+	// A checkpoint that already became a procedure cannot vote on reuse again.
+	const checkpoint = run.checkpoint?.id ? undefined : run.checkpoint;
+	return previous && run.tools.length < 2 ? (run.beforeFailure ?? checkpoint) : run;
 }
 
 // A script can return normally after an MCP error. Incomplete records cannot establish a clean run.

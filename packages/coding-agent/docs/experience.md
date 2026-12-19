@@ -18,11 +18,13 @@ If a useful sequence went unrecorded, ask Pi immediately after that request to *
 | Command | Result |
 | --- | --- |
 | `/experience` | Show recent progress, the latest reported business outcome, the active scope and recent methods. |
+| `/experience save [focus]` | Ask the model to save what worked in the last run as a procedure. Pi checks first that the run has a clean sequence of two distinct steps. Run it before starting new work. |
+| `/experience load [id or words]` | Pick a method and have the model read it. `/experience load <id> <task>` also applies it to the task. Without arguments, choose from the list. |
 | `/experience search <words>` | Look up methods, including ones whose last reported attempt failed. |
 | `/experience show <id>` | Read the method and any recent execution evidence for it on this branch. |
 | `/experience forget <id>` | Remove a method after confirmation. Existing session history stays intact. |
 
-The model uses the `experience` tool. After reading a method, it can report `record` or `failed` with its ID and fresh evidence. A failure hides the method from automatic suggestions until a later reported success. Execution counts break ties in search. A separate `outcome` records business results on this branch and leaves execution counts unchanged. The counts reflect model reports, which can be wrong.
+Both `save` and `load` send an ordinary message, so the model does the work through the `experience` tool and Pi's usual tool controls apply. The model uses the `experience` tool. After reading a method, it can report `record` or `failed` with its ID and fresh evidence. A failure hides the method from automatic suggestions until a later reported success. Execution counts break ties in search. A separate `outcome` records business results on this branch and leaves execution counts unchanged. The counts reflect model reports, which can be wrong.
 
 ## Boundaries
 
